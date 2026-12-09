@@ -1,4 +1,3 @@
-
 const menuButton=document.querySelector('.menu-button');
 const nav=document.querySelector('.nav');
 if(menuButton&&nav) menuButton.addEventListener('click',()=>nav.classList.toggle('open'));
@@ -57,7 +56,7 @@ async function loadProjects(){
     repo=(seg&&!seg.includes('.'))?seg:`${user}.github.io`;
   }
   let names=null; const key='fh-projects';
-  try{const c=JSON.parse(sessionStorage.getItem(key)||'null'); if(c&&Date.now()-c.t<300000) names=c.names;}catch(e){}
+  try{const c=JSON.parse(sessionStorage.getItem(key)||'null'); if(c&&c.names&&c.names.length&&Date.now()-c.t<300000) names=c.names;}catch(e){}
   if(!names&&repo){ // 1) GitHub API
     try{
       const r=await fetch(`https://api.github.com/repos/${user}/${repo}/contents/${PROJECTS_CFG.folder}`);
@@ -72,7 +71,7 @@ async function loadProjects(){
     }catch(e){}
   }
   if(!names) return;
-  try{sessionStorage.setItem(key,JSON.stringify({t:Date.now(),names}));}catch(e){}
+  if(names.length){try{sessionStorage.setItem(key,JSON.stringify({t:Date.now(),names}));}catch(e){}}
   names=[...new Set(names)].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}));
   grid.insertAdjacentHTML('beforeend',names.map(n=>`<a class="quick-card" href="${PROJECTS_CFG.folder}/${encodeURIComponent(n)}"><div class="quick-icon">✦</div><h3>${esc(n.replace(/\.html?$/i,''))}</h3><p>${esc(PROJECTS_CFG.folder+'/'+n)}</p><span class="quick-link">OPEN PROJECT ↗</span></a>`).join(''));
   const pill=document.querySelector('[data-project-count]'); if(pill) pill.textContent=`PROJECTS / ${names.length}`;
