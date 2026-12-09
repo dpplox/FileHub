@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palce → ESP32</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#111;color:#eee;text-align:center}
+  .bar{display:flex;gap:8px;padding:10px;justify-content:center;flex-wrap:wrap}
+  button{padding:12px 18px;font-size:16px;border:0;border-radius:10px;background:#2d7ff9;color:#fff}
+  button:disabled{background:#444}
+  .wrap{position:relative;display:inline-block;max-width:100%}
+  video,canvas{max-width:100%;transform:scaleX(-1);display:block}
+  canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+  #st{font-size:14px;color:#9ab}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="bBt">Połącz z ESP32</button>
+  <button id="bCam">Włącz kamerę</button>
+</div>
+<div id="st">Gotowe</div>
+<div class="wrap"><video id="v" playsinline muted></video><canvas id="c"></canvas></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script>
+const SERVICE = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+const CHAR    = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+
+const $ = id => document.getElementById(id);
+const st = t => $("st").textContent = t;
+const video = $("v"), canvas = $("c"), ctx = canvas.getContext("2d");
+
+let chr = null, lastMask = -1, busy = false;
+
+// ---------- Bluetooth ----------
+$("bBt").onclick = async () => {
+  try {
+    if (!navigator.bluetooth) { st("Ta przeglądarka nie wspiera Web Bluetooth (użyj Chrome na Androidzie)"); return; }
+    st("Szukam ESP32...");
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{ name: "ESP32-Palce" }], optionalServices: [SERVICE]
+    });
+    dev.addEventListener("gattserverdisconnected", () => { chr = null; lastMask = -1; st("ESP32 rozłączone"); });
+    const srv = await dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SERVICE);
+    chr = await svc.getCharacteristic(CHAR);
+    st("Połączono z ESP32 ✔");
+  } catch (e) { st("Błąd BT: " + e.message); }
+};
+
+async function send(mask) {
+  if (!chr || busy || mask === lastMask) return;
+  busy = true;
+  try { await chr.writeValue(Uint8Array.of(mask)); lastMask = mask; }
+  catch (e) { st("Błąd wysyłania: " + e.message); }
+  busy = false;
+}
+
+// ---------- Wykrywanie palców ----------
+const d = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+
+function fingers(lm) {
+  const f = [];
+  // kciuk: czubek dalej od podstawy małego palca niż jego staw IP
+  f.push(d(lm[4], lm[17]) > d(lm[3], lm[17]) * 1.1);
+  // pozostałe: czubek dalej od nadgarstka niż staw PIP (działa przy obrocie dłoni)
+  [[8,6],[12,10],[16,14],[20,18]].forEach(([t,p]) => f.push(d(lm[t], lm[0]) > d(lm[p], lm[0]) * 1.05));
+  return f;
+}
+
+function onResults(r) {
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  let mask = 0;
+  if (r.multiHandLandmarks && r.multiHandLandmarks.length) {
+    const lm = r.multiHandLandmarks[0];
+    fingers(lm).forEach((up,i) => { if (up) mask |= 1<<i; });
+    ctx.fillStyle = "#0f0";
+    lm.forEach(p => { ctx.beginPath(); ctx.arc(p.x*canvas.width, p.y*canvas.height, 4, 0, 7); ctx.fill(); });
+  }
+  send(mask);
+}
+
+// ---------- Kamera ----------
+$("bCam").onclick = async () => {
+  try {
+    st("Uruchamiam kamerę...");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: 640, height: 480 }, audio: false
+    });
+    video.srcObject = stream; await video.play();
+
+    const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}` });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+    hands.onResults(onResults);
+
+    let running = false;
+    const loop = async () => {
+      if (!running) { running = true; try { await hands.send({ image: video }); } catch(e){} running = false; }
+      requestAnimationFrame(loop);
+    };
+    loop();
+    $("bCam").disabled = true;
+    st("Kamera działa – pokaż dłoń");
+  } catch (e) { st("Błąd kamery: " + e.message); }
+};
+</script>
+</body>
+</html>
