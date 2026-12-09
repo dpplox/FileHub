@@ -1,3 +1,4 @@
+
 const menuButton=document.querySelector('.menu-button');
 const nav=document.querySelector('.nav');
 if(menuButton&&nav) menuButton.addEventListener('click',()=>nav.classList.toggle('open'));
@@ -55,13 +56,15 @@ async function loadProjects(){
     const seg=location.pathname.split('/')[1];
     repo=(seg&&!seg.includes('.'))?seg:`${user}.github.io`;
   }
-  let names=null; const key='fh-projects';
+  let names=null, why='', apiCount=-1; const key='fh-projects';
+  const warn=m=>{const p=document.querySelector('.empty-state p');if(p)p.textContent=m;};
   try{const c=JSON.parse(sessionStorage.getItem(key)||'null'); if(c&&c.names&&c.names.length&&Date.now()-c.t<300000) names=c.names;}catch(e){}
   if(!names&&repo){ // 1) GitHub API
     try{
-      const r=await fetch(`https://api.github.com/repos/${user}/${repo}/contents/${PROJECTS_CFG.folder}`);
-      if(r.ok) names=(await r.json()).filter(f=>f.type==='file'&&isPage(f.name)).map(f=>f.name);
-    }catch(e){}
+      const r=await fetch(`https://api.github.com/repos/${user}/${repo}/contents/${PROJECTS_CFG.folder}`,{cache:'no-store'});
+      if(r.ok){const all=await r.json(); apiCount=all.length; names=all.filter(f=>f.type==='file'&&isPage(f.name)).map(f=>f.name);}
+      else why=`GitHub API: HTTP ${r.status}`+(r.status===403?' (limit zapytań - poczekaj ok. godziny)':'');
+    }catch(e){why='GitHub API: '+e.message;}
   }
   if(!names){ // 2) wylistowanie folderu przez serwer (np. lokalnie)
     try{
@@ -70,7 +73,8 @@ async function loadProjects(){
         names=[...doc.querySelectorAll('a')].map(a=>decodeURIComponent((a.getAttribute('href')||'').split('/').pop())).filter(isPage);}
     }catch(e){}
   }
-  if(!names) return;
+  if(!names){warn('Nie udało się wczytać listy projektów. '+(why||'Brak repo.')+'');return;}
+  if(!names.length&&apiCount>0) warn(`Znaleziono ${apiCount} plików w /${PROJECTS_CFG.folder}, ale żaden nie kończy się na .html lub .htm.`);
   if(names.length){try{sessionStorage.setItem(key,JSON.stringify({t:Date.now(),names}));}catch(e){}}
   names=[...new Set(names)].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}));
   grid.insertAdjacentHTML('beforeend',names.map(n=>`<a class="quick-card" href="${PROJECTS_CFG.folder}/${encodeURIComponent(n)}"><div class="quick-icon">✦</div><h3>${esc(n.replace(/\.html?$/i,''))}</h3><p>${esc(PROJECTS_CFG.folder+'/'+n)}</p><span class="quick-link">OPEN PROJECT ↗</span></a>`).join(''));
